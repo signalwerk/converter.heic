@@ -235,3 +235,35 @@
   flex: 1;
   min-width: 8em;
 }
+
+/* Preset link */
+.settings__preset {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 1em;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.settings__preset .btn {
+  font-size: 0.85em;
+  padding: 0.5em 1em;
+}
+
+.settings__preset-hint {
+  font-size: 0.85em;
+  color: #666;
+}
+
+/* Footer */
+.footer {
+  margin-top: 4em;
+  padding-top: 1em;
+  border-top: 1px solid var(--gray-color);
+  font-size: 0.85em;
+  color: #666;
+}
+
+.footer a {
+  color: inherit;
+}

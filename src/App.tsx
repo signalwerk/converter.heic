@@ -67,16 +67,108 @@ function isHeic(file: File): boolean {
   );
 }
 
-// WebP and AVIF can be decoded natively by the browser via canvas,
+// These formats can be decoded natively by the browser via canvas,
 // so they don't need the heic-to engine.
+const CANVAS_EXTENSIONS = [".webp", ".avif", ".jpg", ".jpeg", ".png", ".gif"];
+const CANVAS_MIME_TYPES = ["image/webp", "image/avif", "image/jpeg", "image/png", "image/gif"];
+
 function isCanvasDecodable(file: File): boolean {
   const name = file.name.toLowerCase();
   return (
-    name.endsWith(".webp") ||
-    name.endsWith(".avif") ||
-    file.type === "image/webp" ||
-    file.type === "image/avif"
+    CANVAS_EXTENSIONS.some((ext) => name.endsWith(ext)) ||
+    CANVAS_MIME_TYPES.includes(file.type)
   );
+}
+
+const ACCEPT_ATTR = [
+  ".heic",
+  ".heif",
+  ...CANVAS_EXTENSIONS,
+  "image/heic",
+  "image/heif",
+  ...CANVAS_MIME_TYPES,
+].join(",");
+
+const REPO_URL = "https://github.com/signalwerk/converter.heic";
+
+interface Settings {
+  format: OutputFormat;
+  qualityPreset: QualityPreset;
+  customQuality: number;
+  resizeMode: ResizeMode;
+  resizeValue: number;
+}
+
+const DEFAULT_SETTINGS: Settings = {
+  format: "image/jpeg",
+  qualityPreset: "high",
+  customQuality: 85,
+  resizeMode: "none",
+  resizeValue: 1920,
+};
+
+// URL params:
+//   format  = jpeg | png
+//   quality = low | mid | high | 1-100 (a number means custom quality)
+//   resize  = none | width | height
+//   size    = max width/height in px (when resize != none)
+function readSettingsFromUrl(): Settings {
+  const settings = { ...DEFAULT_SETTINGS };
+  const params = new URLSearchParams(window.location.search);
+
+  const format = params.get("format");
+  if (format === "jpeg" || format === "jpg") settings.format = "image/jpeg";
+  else if (format === "png") settings.format = "image/png";
+
+  const quality = params.get("quality");
+  if (quality === "low" || quality === "mid" || quality === "high") {
+    settings.qualityPreset = quality;
+  } else if (quality !== null && /^\d+$/.test(quality)) {
+    settings.qualityPreset = "custom";
+    settings.customQuality = Math.max(1, Math.min(100, Number(quality)));
+  }
+
+  const resize = params.get("resize");
+  if (resize === "none" || resize === "width" || resize === "height") {
+    settings.resizeMode = resize;
+  }
+
+  const size = params.get("size");
+  if (size !== null && /^\d+$/.test(size) && Number(size) > 0) {
+    settings.resizeValue = Number(size);
+  }
+
+  return settings;
+}
+
+function buildPresetUrl(settings: Settings): string {
+  const params = new URLSearchParams();
+  params.set("format", settings.format === "image/jpeg" ? "jpeg" : "png");
+  if (settings.format === "image/jpeg") {
+    params.set(
+      "quality",
+      settings.qualityPreset === "custom"
+        ? String(settings.customQuality)
+        : settings.qualityPreset
+    );
+  }
+  params.set("resize", settings.resizeMode);
+  if (settings.resizeMode !== "none") {
+    params.set("size", String(settings.resizeValue));
+  }
+  const url = new URL(window.location.href);
+  url.search = params.toString();
+  url.hash = "";
+  return url.toString();
+}
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isSupportedInput(file: File): boolean {
@@ -199,17 +291,19 @@ async function reencodeBlob(
 
 let idCounter = 0;
 let heicToModule: any = null;
+const initialSettings = readSettingsFromUrl();
 
 function App() {
   const [isReady, setIsReady] = useState(false);
   const [files, setFiles] = useState<FileEntry[]>([]);
-  const [format, setFormat] = useState<OutputFormat>("image/jpeg");
-  const [qualityPreset, setQualityPreset] = useState<QualityPreset>("high");
-  const [customQuality, setCustomQuality] = useState(85);
-  const [resizeMode, setResizeMode] = useState<ResizeMode>("none");
-  const [resizeValue, setResizeValue] = useState(1920);
+  const [format, setFormat] = useState<OutputFormat>(initialSettings.format);
+  const [qualityPreset, setQualityPreset] = useState<QualityPreset>(initialSettings.qualityPreset);
+  const [customQuality, setCustomQuality] = useState(initialSettings.customQuality);
+  const [resizeMode, setResizeMode] = useState<ResizeMode>(initialSettings.resizeMode);
+  const [resizeValue, setResizeValue] = useState(initialSettings.resizeValue);
   const [converting, setConverting] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const quality =
@@ -393,6 +487,14 @@ function App() {
     setFiles((prev) => prev.filter((f) => f.id !== id));
   };
 
+  const copyPresetLink = async () => {
+    const url = buildPresetUrl({ format, qualityPreset, customQuality, resizeMode, resizeValue });
+    const ok = await copyToClipboard(url);
+    if (!ok) window.prompt("Copy this link:", url);
+    setCopyState(ok ? "copied" : "failed");
+    window.setTimeout(() => setCopyState("idle"), 2000);
+  };
+
   const pendingCount = files.filter((f) => f.status === "pending").length;
   const doneCount = files.filter((f) => f.status === "done").length;
   const totalCount = files.length;
@@ -412,7 +514,7 @@ function App() {
     <div className="app">
       <h1>HEIC / WebP / AVIF → {format === "image/jpeg" ? "JPEG" : "PNG"}</h1>
       <p style={{ marginBottom: "1.5em" }}>
-        Drop your HEIC/HEIF, WebP or AVIF files below to convert them.
+        Drop your HEIC/HEIF, WebP, AVIF, JPEG, PNG or GIF files below to convert them.
         Everything runs in your browser — no files are uploaded.
       </p>
 
@@ -426,12 +528,12 @@ function App() {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".heic,.heif,.webp,.avif,image/heic,image/heif,image/webp,image/avif"
+          accept={ACCEPT_ATTR}
           multiple
           onChange={handleFileInput}
         />
         <p>
-          <strong>Drop HEIC, WebP or AVIF files here</strong>
+          <strong>Drop HEIC, WebP, AVIF, JPEG, PNG or GIF files here</strong>
           <br />
           or click to browse
         </p>
@@ -513,6 +615,15 @@ function App() {
               />
             </div>
           )}
+        </div>
+
+        <div className="settings__preset">
+          <button className="btn" onClick={copyPresetLink}>
+            {copyState === "copied" ? "✓ Link copied" : "Copy link with preset"}
+          </button>
+          <span className="settings__preset-hint">
+            Share or bookmark these settings.
+          </span>
         </div>
       </div>
 
@@ -621,6 +732,12 @@ function App() {
           {pendingCount} pending
         </div>
       )}
+
+      <footer className="footer">
+        <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+          Source code on GitHub
+        </a>
+      </footer>
     </div>
   );
 }
