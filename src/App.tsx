@@ -515,7 +515,7 @@ function App() {
       <h1>Image Converter</h1>
       <p style={{ marginBottom: "1.5em" }}>
         Drop your HEIC/HEIF, WebP, AVIF, JPEG, PNG or GIF files below to convert them.
-        Everything runs in your browser — no files are uploaded.
+        Everything runs in your browser – no files are uploaded.
       </p>
 
       {/* Drop Zone */}
