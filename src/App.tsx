@@ -89,7 +89,7 @@ const ACCEPT_ATTR = [
   ...CANVAS_MIME_TYPES,
 ].join(",");
 
-const REPO_URL = "https://github.com/signalwerk/converter.heic";
+const REPO_URL = "https://github.com/signalwerk/converter.image";
 
 interface Settings {
   format: OutputFormat;
